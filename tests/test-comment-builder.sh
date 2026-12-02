@@ -30,7 +30,12 @@ case "$*" in
         echo '[{"filename":"src/b.ts","patch":"@@ -1,3 +1,2 @@\n-x\n y\n z"},{"filename":"img.png"}]' ;;
     *"/reviews/555/comments"*) echo '[{"path":"src/a.ts","body":"Inline one","html_url":"https://x/c1"}]' ;;
     *"/reviews "*) echo '{"id":555,"html_url":"https://x/review"}' ;;
-    *"/issues/7/comments "*) echo '{"html_url":"https://x/general"}' ;;
+    *"/issues/7/comments "*)
+        if [[ "$input" == *'"body": "Reject this"'* ]]; then
+            echo 'Fake GitHub rejection' >&2
+            exit 1
+        fi
+        echo '{"html_url":"https://x/general"}' ;;
     *) echo '{"html_url":"https://x/other"}' ;;
 esac
 EOF
@@ -102,12 +107,46 @@ check grep -qF '"start_line": 1, "start_side": "LEFT"' "$GH_LOG"
 check contains "$state" '"posted_url": "https://x/c1"'
 check contains "$state" '"posted_url": "https://x/review"'
 
+# Submit selected drafts across comment types, grouping inline drafts by commit.
+cat >"$TMP/batch.json" <<'EOF'
+[
+ {"type":"general","body":"Batch general"},
+ {"type":"inline","path":"src/a.ts","line":42,"body":"Batch inline A"},
+ {"type":"inline","path":"src/a.ts","line":43,"body":"Batch inline B"},
+ {"type":"inline","path":"src/a.ts","line":42,"commit_id":"older","body":"Older inline"},
+ {"type":"reply","in_reply_to":99,"body":"Batch reply"},
+ {"type":"general","body":"Reject this"},
+ {"type":"inline","path":"nope.ts","line":1,"body":"Invalid batch inline"},
+ {"type":"general","body":"Leave unchecked"}
+]
+EOF
+bash "$CB" 7 "$TMP/batch.json" >/dev/null 2>&1
+state=$(api /api/submit '{"ids":[8,9,10,11,12,13,14,8]}')
+status_of() {
+    python3 -c 'import json,sys; print(next(i["status"] for i in json.load(sys.stdin)["items"] if i["id"] == int(sys.argv[1])))' "$1" <<<"$state"
+}
+for id in 8 9 10 11 12; do check test "$(status_of "$id")" = posted; done
+for id in 5 13 14 15; do check test "$(status_of "$id")" = draft; done
+check test "$(status_of 7)" = skipped
+check contains "$state" 'Fake GitHub rejection'
+check contains "$state" 'This comment is not on a line in the diff.'
+check test "$(grep -c 'issues/7/comments.*Batch general' "$GH_LOG")" -eq 1
+check grep -q 'pulls/7/reviews .*Batch inline A.*Batch inline B' "$GH_LOG"
+check grep -q 'pulls/7/reviews .*"commit_id": "older".*Older inline' "$GH_LOG"
+check grep -q 'pulls/7/comments/99/replies .*Batch reply' "$GH_LOG"
+check contains "$(api /api/submit '{"ids":[8,15]}')" 'is posted, not a draft'
+state=$(api /api/state)
+check test "$(status_of 15)" = draft
+api /api/edit '{"id":13,"body":"Retry succeeds"}' >/dev/null
+state=$(api /api/submit '{"ids":[13]}')
+check test "$(status_of 13)" = posted
+
 # Done stops the server and clears server.json; state persists.
 api /api/shutdown '{}' >/dev/null
 for _ in $(seq 1 50); do [[ -e "$session/server.json" ]] || break; sleep 0.1; done
 check test ! -e "$session/server.json"
 check contains "$(bash "$CB" --status)" 'stopped'
-check contains "$(bash "$CB" --status)" '1 draft, 5 posted, 1 skipped'
+check contains "$(bash "$CB" --status)" '3 draft, 11 posted, 1 skipped'
 
 printf 'comment-builder: %d passed, %d failed\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]]

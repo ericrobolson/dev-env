@@ -41,10 +41,11 @@ and [lameenc](https://github.com/chrisstaite/lameenc).
 ## PR comment builder
 
 `workflows/comment-builder.sh <PR> comments.json` opens drafted PR comments
-(general, inline, or replies to review comments) in a local browser editor:
-each gets a text box, a snippet of the diff or the original comment with a link
-to it on GitHub, and Post/Skip buttons, and inline drafts can go out together as
-one review. Nothing posts until you click. The server runs in its own tmux
+(general, inline, or replies to review comments) in a local browser editor.
+Each gets a text box, a snippet of the diff or the original comment with a link
+to it on GitHub, and Post/Skip buttons. Check the drafts you want to send and
+click **Submit all**. Selected inline drafts are grouped into one review per
+commit, and unchecked drafts stay in the editor. The server runs in its own tmux
 window or terminal tab (Terminal.app window on macOS), so agents calling the
 script never block, and reruns for the same PR reuse the open editor. It stops
 on **Done**, when its terminal closes, or after 30 idle minutes;

@@ -10,8 +10,9 @@ Usage: comment-builder.sh <PR> <comments.json> [--replace]
 
 Opens an editor page for drafted comments on <PR> (number, URL or branch;
 a number needs the repo as the current directory). Each comment gets a text
-box, a link to where it goes, and Post/Skip buttons; inline comments can also
-be posted together as one review. Nothing is posted until you click.
+box, a link to where it goes, and Post/Skip buttons. Check drafts and click
+Submit all to send them together. Selected inline drafts are grouped into
+one review per commit. Unchecked drafts stay in the editor.
 
 The editor server runs in its own terminal (tmux window when inside tmux,
 otherwise a new gnome-terminal/konsole/x-terminal-emulator tab on Linux or a

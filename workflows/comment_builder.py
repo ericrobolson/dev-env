@@ -235,7 +235,7 @@ def target_key(item):
 def merge(state, items, replace, head):
     """Append new drafts; skip exact duplicates. --replace drops old drafts."""
     if replace:
-        state["items"] = [i for i in state["items"] if i["status"] == "posted"]
+        state["items"] = [i for i in state["items"] if i["status"] in ("posted", "posting")]
     seen = {(target_key(i), i["body"].strip()) for i in state["items"]}
     patches = Patches(state["repo"], state["number"])
     added = 0
@@ -455,6 +455,10 @@ class App:
 
     def post_one(self, iid):
         (item,) = self.claim([iid])
+        self.post_item(item)
+
+    def post_item(self, item):
+        iid = item["id"]
         repo, n = self.state["repo"], self.state["number"]
         try:
             if item["type"] == "general":
@@ -481,12 +485,29 @@ class App:
             raise Fail(f"GitHub would reject the whole review: comment(s) {bad} are not "
                        "on lines in the diff. Fix or skip them first.")
         items = self.claim(ids)
-        commits = {i["commit_id"] for i in items}
-        if len(commits) > 1:
+        if len({i["commit_id"] for i in items}) > 1:
             self.finish([(i["id"], None, None) for i in items])
             raise Fail("inline drafts target different commits; post them one at a time")
+        self.post_inline_review(items, body)
+
+    def submit(self, ids):
+        if not isinstance(ids, list) or not ids or any(type(i) is not int for i in ids):
+            raise Fail("select at least one draft to submit")
+        items = self.claim(dict.fromkeys(ids))
+        inline = {}
+        for i in items:
+            if i["type"] != "inline":
+                self.post_item(i)
+            elif (i.get("snippet") or {}).get("invalid"):
+                self.finish([(i["id"], None, "This comment is not on a line in the diff.")])
+            else:
+                inline.setdefault(i["commit_id"], []).append(i)
+        for group in inline.values():
+            self.post_inline_review(group)
+
+    def post_inline_review(self, items, body=""):
         repo, n = self.state["repo"], self.state["number"]
-        payload = {"event": "COMMENT", "commit_id": commits.pop(),
+        payload = {"event": "COMMENT", "commit_id": items[0]["commit_id"],
                    "comments": [inline_payload(i) for i in items]}
         if body.strip():
             payload["body"] = body
@@ -527,6 +548,10 @@ class App:
         if path == "/api/post-review":
             self.post_review(str(data.get("body", "")))
             return self.view()
+        if path == "/api/submit":
+            self.submit(data["ids"])
+            with self.lock:
+                return self.view()
         if path == "/api/load":
             items = validate(data["items"])
             with self.lock:
@@ -648,10 +673,12 @@ button:disabled{opacity:.5;cursor:default}
  <div class="bar">
   <span id="counts" class="muted"></span>
   <span style="flex:1"></span>
-  <button id="review" class="primary">Post inline drafts as one review</button>
+  <label><input id="select-all" type="checkbox" disabled> Select all drafts</label>
+  <button id="submit" class="primary" disabled>Submit all</button>
+  <button id="review" disabled>Post inline drafts as one review</button>
   <button id="done">Done (stop server)</button>
  </div>
- <div id="banner" class="err"></div>
+ <div id="banner" class="err" role="status"></div>
 </header>
 <main id="list"></main>
 <template id="card">
@@ -659,7 +686,7 @@ button:disabled{opacity:.5;cursor:default}
   <div class="meta"><span class="tag"></span><a class="where" target="_blank" rel="noopener"></a><span class="warn"></span></div>
   <div class="ctx"></div>
   <textarea></textarea>
-  <div class="bar"><button class="post primary">Post</button><button class="skip">Skip</button><span class="status"></span></div>
+  <div class="bar"><label><input class="select" type="checkbox"> Include in batch</label><button class="post primary">Post</button><button class="skip">Skip</button><span class="status"></span></div>
   <div class="err"></div>
  </div>
 </template>
@@ -667,7 +694,8 @@ button:disabled{opacity:.5;cursor:default}
 const token = new URLSearchParams(location.search).get("t");
 history.replaceState(null, "", "/");
 const $ = s => document.querySelector(s);
-let busy = false, timers = {};
+const selected = new Set(), edits = new Map(), saving = new Map();
+let busy = false, drafts = [];
 
 async function api(path, body) {
   const r = await fetch(path, {method: body ? "POST" : "GET",
@@ -712,7 +740,16 @@ function render(s) {
   const c = {draft: 0, posted: 0, skipped: 0};
   s.items.forEach(i => c[i.status] = (c[i.status] || 0) + 1);
   $("#counts").textContent = `${c.draft} draft · ${c.posted} posted · ${c.skipped} skipped`;
-  $("#review").disabled = busy || !s.items.some(i => i.type === "inline" && i.status === "draft");
+  drafts = s.items.filter(i => i.status === "draft");
+  const draftIds = new Set(drafts.map(i => i.id));
+  for (const id of selected) if (!draftIds.has(id)) selected.delete(id);
+  for (const [id, edit] of edits) {
+    if (!draftIds.has(id)) {
+      clearTimeout(edit.timer);
+      edits.delete(id);
+    }
+  }
+  updateControls();
   const list = $("#list");
   const focused = document.activeElement?.dataset?.id;
   list.innerHTML = "";
@@ -742,17 +779,28 @@ function render(s) {
     }
     if (i.type === "inline") ctx.append(snippet(i.snippet));
     const ta = n.querySelector("textarea");
-    ta.value = i.body; ta.dataset.id = i.id;
+    ta.value = edits.get(i.id)?.body ?? i.body; ta.dataset.id = i.id;
     ta.readOnly = i.status !== "draft";
     ta.addEventListener("input", () => {
-      clearTimeout(timers[i.id]);
-      timers[i.id] = setTimeout(() => api("/api/edit", {id: i.id, body: ta.value}).catch(showErr), 400);
+      clearTimeout(edits.get(i.id)?.timer);
+      const edit = {body: ta.value};
+      edit.timer = setTimeout(() => saveEdit(i.id).catch(showErr), 400);
+      edits.set(i.id, edit);
     });
+    const select = n.querySelector(".select");
+    select.dataset.id = i.id;
+    select.disabled = i.status !== "draft";
+    select.checked = selected.has(i.id);
+    select.onchange = () => {
+      if (select.checked) selected.add(i.id);
+      else selected.delete(i.id);
+      updateControls();
+    };
     const post = n.querySelector(".post"), skip = n.querySelector(".skip");
-    post.disabled = busy || i.status !== "draft";
-    skip.disabled = busy || i.status === "posted" || i.status === "posting";
+    post.disabled = i.status !== "draft";
+    skip.disabled = i.status === "posted" || i.status === "posting";
     skip.textContent = i.status === "skipped" ? "Unskip" : "Skip";
-    post.onclick = () => run(async () => { await flush(i.id, ta.value); return api("/api/post", {id: i.id}); });
+    post.onclick = () => run(() => api("/api/post", {id: i.id}));
     skip.onclick = () => run(async () => { await api("/api/edit", {id: i.id, skip: i.status !== "skipped"}); return api("/api/state"); });
     const st = n.querySelector(".status");
     if (i.status === "posted") {
@@ -765,25 +813,83 @@ function render(s) {
   if (focused) list.querySelector(`textarea[data-id="${focused}"]`)?.focus();
 }
 
-async function flush(id, body) { clearTimeout(timers[id]); await api("/api/edit", {id, body}); }
+async function saveEdit(id) {
+  const edit = edits.get(id);
+  if (!edit) return;
+  clearTimeout(edit.timer);
+  if (edit.request) return edit.request;
+  edit.request = (saving.get(id) || Promise.resolve()).catch(() => {}).then(async () => {
+    await api("/api/edit", {id, body: edit.body});
+    if (edits.get(id) === edit) edits.delete(id);
+  });
+  saving.set(id, edit.request);
+  try {
+    await edit.request;
+  } finally {
+    if (saving.get(id) === edit.request) saving.delete(id);
+    delete edit.request;
+  }
+}
+
+function updateControls() {
+  const all = $("#select-all");
+  all.disabled = busy || !drafts.length;
+  all.checked = drafts.length > 0 && selected.size === drafts.length;
+  all.indeterminate = selected.size > 0 && !all.checked;
+  $("#submit").disabled = busy || !selected.size;
+  $("#submit").textContent = selected.size ? `Submit all (${selected.size})` : "Submit all";
+  $("#review").disabled = busy || !drafts.some(i => i.type === "inline");
+  $("#done").disabled = busy;
+  $("#list").inert = busy;
+}
+
 function showErr(e) { $("#banner").textContent = String(e.message || e); }
 
 async function run(fn) {
-  busy = true; $("#banner").textContent = "";
-  try { render(await fn()); } catch (e) { showErr(e); }
-  busy = false; render(await api("/api/state"));
+  if (busy) return false;
+  busy = true;
+  $("#banner").textContent = "";
+  updateControls();
+  try {
+    await Promise.all([...edits.keys()].map(saveEdit));
+    const state = await fn();
+    if (state) render(state);
+    return true;
+  } catch (e) {
+    showErr(e);
+    await api("/api/state").then(render).catch(() => {});
+    return false;
+  } finally {
+    busy = false;
+    updateControls();
+  }
 }
 
+$("#select-all").onchange = () => {
+  const checked = $("#select-all").checked;
+  selected.clear();
+  for (const box of document.querySelectorAll(".select:not(:disabled)")) {
+    box.checked = checked;
+    if (checked) selected.add(+box.dataset.id);
+  }
+  updateControls();
+};
+$("#submit").onclick = () => run(async () => {
+  const ids = drafts.filter(i => selected.has(i.id)).map(i => i.id);
+  const state = await api("/api/submit", {ids});
+  const failed = state.items.filter(i => selected.has(i.id) && i.status === "draft" && i.error).length;
+  if (failed) showErr(`${failed} of ${ids.length} selected comments failed to post. See the errors below.`);
+  return state;
+});
 $("#review").onclick = () => run(async () => {
-  for (const ta of document.querySelectorAll("textarea:not([readonly])")) await flush(+ta.dataset.id, ta.value);
-  const body = prompt("Optional review summary (leave empty for none):", "");
+  const body = prompt("Optional review summary (leave empty for none).", "");
   if (body === null) return api("/api/state");
   return api("/api/post-review", {body});
 });
 $("#done").onclick = async () => {
-  for (const ta of document.querySelectorAll("textarea:not([readonly])")) await flush(+ta.dataset.id, ta.value).catch(() => {});
-  await api("/api/shutdown", {}).catch(() => {});
-  document.body.innerHTML = "<p>Server stopped. Drafts are saved; rerun comment-builder.sh to reopen.</p>";
+  if (await run(async () => { await api("/api/shutdown", {}); })) {
+    document.body.innerHTML = "<p>Server stopped. Drafts are saved. Rerun comment-builder.sh to reopen.</p>";
+  }
 };
 setInterval(() => api("/api/ping").catch(() => showErr("server is not responding (stopped?)")), 30000);
 api("/api/state").then(render).catch(showErr);
