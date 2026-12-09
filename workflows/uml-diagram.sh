@@ -143,7 +143,14 @@ if [[ "$mode" == render ]]; then
             errors=$((errors + 1))
             continue
         fi
-        mv "$svg.part" "$svg"
+        # PlantUML paints its background only via CSS on the root <svg>, which
+        # many viewers (editor previews, resvg) ignore, leaving a transparent
+        # diagram that is unreadable in dark mode. Paint a real rect behind it,
+        # keeping any skinparam backgroundColor; default to white.
+        bg=$(sed -nE '1s/.*background:(#[0-9A-Fa-f]{3,8}).*/\1/p' "$svg.part")
+        bg=${bg:-#FFFFFF}
+        sed -E "1s/(<svg[^>]*[^/])>/\\1><rect width=\"100%\" height=\"100%\" fill=\"$bg\"\\/>/" "$svg.part" > "$svg"
+        rm -f "$svg.part"
         link="$(basename -- "$assets")/$(basename -- "$svg")"
         if ! grep -qF "($link)" "$doc"; then
             printf 'UNLINKED: %s is not embedded in the doc as (%s)\n' "$svg" "$link" >&2

@@ -68,3 +68,37 @@ skips the download when it is already there. macOS arm64 and Linux use the nativ
 build, so no Java or Graphviz is needed; elsewhere the jar needs Java 11+. Use
 `--setup-only` to install alone, or `--render docs/uml/<file>.md` to re-render
 and check a doc's diagrams after editing them.
+
+## Subagents for Claude Code, OpenCode, and Codex
+
+`make install-agents` (also run by `make install`) turns each `agents/<name>.md`
+into a project subagent for all three tools, in the directory you call it from:
+`.claude/agents/<name>.md`, `.opencode/agents/<name>.md`, and
+`.codex/agents/<name>.toml`.
+
+To install them into another project, run this from that project's root (make
+switches into dev-env, but `$(PWD)` still names the directory you called from):
+
+```sh
+cd ~/dev/my-project
+make -C ~/dev/dev-env install-agents                  # into ~/dev/my-project
+make -C ~/dev/dev-env install-agents path=~/dev/other # or into a named directory
+```
+
+To make it part of a project's own setup, call it from that project's Makefile,
+passing the project directory explicitly:
+
+```make
+WORKING_DIR=$(PWD)
+DEV_ENV=~/dev/dev-env
+
+installs:
+	cp -r $(DEV_ENV)/skills .claude/ && \
+	$(MAKE) -C $(DEV_ENV) install-agents path=$(WORKING_DIR)
+```
+
+Rerun it after changing `agents/` to refresh the copies. To add an agent, create `agents/f-<name>.md` with a one-line `description:` (when to use it)
+in the frontmatter and the prompt as the body. Add `readonly: true` to block edits
+and shell in Claude Code and OpenCode; Codex subagents inherit the parent's
+sandbox, so the prompt has to ask for read-only itself. Ask for an agent by name,
+for example "have the f-complexity-police subagent review this plan".

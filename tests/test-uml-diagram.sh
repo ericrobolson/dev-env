@@ -25,7 +25,7 @@ cat > "$UML_PLANTUML_DIR/$version/plantuml" <<FAKE
 if [[ "\$1" == -version ]]; then echo "PlantUML version \${FAKE_VERSION:-$version}"; exit 16; fi
 src=\$(cat)
 [[ "\$src" != *BAD* ]] || { echo '<svg error/>'; echo 'Syntax Error?' >&2; exit 200; }
-printf '%s\n' "\$src" | grep '^@startuml' | sed 's/.*/<svg ok\/>/'
+printf '%s\n' "\$src" | grep '^@startuml' | sed 's/.*/<svg style="width:9px;background:#FFFFFF;"><g\/><\/svg>/'
 FAKE
 chmod +x "$UML_PLANTUML_DIR/$version/plantuml"
 cat > "$TMP/bin/curl" <<'FAKE'
@@ -79,6 +79,8 @@ printf '# X\n\n![Context](%s/01_context.svg)\n' "$stem" > "$doc"
 check test "$code" -eq 0
 check test -s "$assets/01_context.svg"
 check test ! -e "$assets/named.svg"
+svg=$(cat "$assets/01_context.svg")
+check contains "$svg" '<svg style="width:9px;background:#FFFFFF;"><rect width="100%" height="100%" fill="#FFFFFF"/><g/>'
 
 # A syntax error leaves no SVG behind, even a stale one.
 printf '@startuml\nBAD\n@enduml\n' > "$assets/01_context.puml"
