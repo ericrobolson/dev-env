@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local CPU speech preflight and cached slide synthesis for explainer.sh."""
+"""Local CPU speech preflight and cached slide synthesis for f-explainer (setup.sh, render.sh)."""
 import hashlib
 import json
 import os

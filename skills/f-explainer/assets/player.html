@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file:; img-src 'self' data: file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Explainer</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #16181d; --muted: #555b66; --line: #d6d9df;
+  --accent: #1f5fbf; --accent-ink: #ffffff; --warn-bg: #fff4e0; --warn-ink: #6b3d00;
+  --focus: #ffb000; --radius: 10px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #111318; --panel: #1b1e25; --ink: #eef0f4; --muted: #a9afba; --line: #343944;
+          --accent: #6ea4ff; --accent-ink: #0b1220; --warn-bg: #3a2a10; --warn-ink: #ffd9a0; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.45; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.app { max-width: 1180px; margin: 0 auto; padding: 16px; display: grid; gap: 12px;
+       grid-template-columns: minmax(0, 1fr); }
+.app.with-panel { grid-template-columns: minmax(0, 1fr) 340px; }
+header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+header h1 { font-size: 1.15rem; margin: 0; }
+header .meta { color: var(--muted); font-size: .9rem; }
+.stage { position: relative; background: var(--panel); border: 1px solid var(--line);
+         border-radius: var(--radius); min-height: 420px; padding: clamp(18px, 4vw, 44px);
+         display: flex; flex-direction: column; gap: 18px; overflow: hidden; }
+/* Narration-paced visuals freeze with the audio; slide entry never does. */
+.stage.paused .visual, .stage.paused .visual * { animation-play-state: paused !important; }
+.slide-title { font-size: clamp(1.4rem, 3.2vw, 2.2rem); line-height: 1.2; margin: 0; }
+.slide-body { display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.slide-body.has-visual { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
+.bullets { margin: 0; padding-left: 1.2em; font-size: clamp(1rem, 1.8vw, 1.25rem); display: grid; gap: .6em; }
+.reveal { opacity: 0; transform: translateY(6px); transition: opacity .45s ease, transform .45s ease; }
+.reveal.shown { opacity: 1; transform: none; }
+.visual { min-width: 0; }
+.visual svg { max-width: 100%; height: auto; display: block; }
+.slide-enter { animation: enter .35s ease both; }
+@keyframes enter { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--panel);
+            border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; }
+button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+         border-radius: 8px; padding: 8px 14px; cursor: pointer; min-height: 40px; }
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); min-width: 96px; }
+button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.counter, .time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: .95rem; }
+.progress { flex: 1 1 160px; height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; min-width: 120px; }
+.progress > div { height: 100%; width: 0; background: var(--accent); }
+.spacer { flex: 1 1 auto; }
+.error { background: var(--warn-bg); color: var(--warn-ink); border-radius: 8px; padding: 10px 12px;
+         display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.error[hidden] { display: none; }
+aside { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+        padding: 14px; max-height: 80vh; overflow: auto; grid-row: 2 / span 2; grid-column: 2; }
+aside[hidden] { display: none; }
+aside h2 { font-size: 1rem; margin: 0 0 8px; }
+.tx { border: 0; background: none; text-align: left; width: 100%; border-radius: 8px; padding: 8px; margin: 2px 0; }
+.tx[aria-current="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.tx strong { display: block; font-size: .9rem; }
+.tx span { font-size: .9rem; color: var(--muted); }
+.sources { font-size: .9rem; color: var(--muted); }
+.sources ul { padding-left: 1.1em; margin: 4px 0; word-break: break-word; }
+.overlay { position: absolute; inset: 0; display: grid; place-items: center; z-index: 2;
+           background: color-mix(in srgb, var(--panel) 88%, transparent); }
+.overlay[hidden] { display: none; }
+.overlay .card { text-align: center; display: grid; gap: 12px; padding: 20px; }
+.overlay button { font-size: 1.15rem; padding: 12px 28px; }
+.hint { font-size: .85rem; color: var(--muted); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 860px) {
+  .app.with-panel { grid-template-columns: minmax(0, 1fr); }
+  aside { grid-column: 1; grid-row: auto; max-height: none; }
+  .slide-body.has-visual { grid-template-columns: minmax(0, 1fr); }
+  .stage { min-height: 360px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .reveal { opacity: 1; transform: none; }
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header>
+    <h1 id="deck-title">Explainer</h1>
+    <span class="meta" id="deck-meta"></span>
+  </header>
+  <main class="stage paused" id="stage" aria-live="polite" aria-atomic="false">
+    <h2 class="slide-title" id="slide-title"></h2>
+    <div class="slide-body" id="slide-body">
+      <ul class="bullets" id="bullets"></ul>
+      <div class="visual" id="visual"></div>
+    </div>
+    <div class="error" id="error" role="alert" hidden>
+      <span id="error-text">Narration for this slide could not play.</span>
+      <button type="button" id="retry">Retry audio</button>
+      <button type="button" id="error-transcript">Read transcript</button>
+    </div>
+    <div class="overlay" id="overlay">
+      <div class="card">
+        <button type="button" class="primary" id="start">▶ Start</button>
+        <div class="hint">Narrated · <span id="overlay-length"></span> · Space play/pause · ← → slides</div>
+      </div>
+    </div>
+  </main>
+  <div class="controls" role="group" aria-label="Playback">
+    <button type="button" id="prev" aria-label="Previous slide">◀ Prev</button>
+    <button type="button" class="primary" id="play" aria-label="Play">▶ Play</button>
+    <button type="button" id="next" aria-label="Next slide">Next ▶</button>
+    <span class="counter" id="counter" aria-live="polite"></span>
+    <div class="progress" role="progressbar" aria-label="Overall progress" aria-valuemin="0" aria-valuemax="100" id="progress"><div id="progress-fill"></div></div>
+    <span class="time" id="time">0:00 / 0:00</span>
+    <span class="spacer"></span>
+    <button type="button" id="toggle-transcript" aria-pressed="false" aria-controls="panel">Transcript</button>
+    <button type="button" id="toggle-sources" aria-pressed="false" aria-controls="panel">Sources</button>
+  </div>
+  <aside id="panel" hidden>
+    <div id="transcript-view">
+      <h2>Transcript</h2>
+      <div id="transcript"></div>
+    </div>
+    <div id="sources-view" class="sources">
+      <h2>Sources &amp; notes</h2>
+      <div id="sources"></div>
+      <p><a href="notes.md">notes.md</a>: assumptions, evidence and regeneration steps.</p>
+    </div>
+  </aside>
+</div>
+<span class="sr-only" id="status" aria-live="assertive"></span>
+<script type="application/json" id="deck-data">
+@@DECK@@
+</script>
+<script type="application/json" id="manifest-data">
+@@MANIFEST@@
+</script>
+<div id="visual-templates" hidden>
+@@VISUALS@@
+</div>
+<script>
+(function () {
+  'use strict';
+  var deck = JSON.parse(document.getElementById('deck-data').textContent);
+  var manifest = JSON.parse(document.getElementById('manifest-data').textContent);
+  var slides = deck.slides;
+  var audioById = {};
+  (manifest.slides || []).forEach(function (a) { audioById[a.id] = a; });
+  var durations = slides.map(function (s) { return (audioById[s.id] || {}).duration_seconds || 0; });
+  var starts = [];
+  durations.reduce(function (t, d, i) { starts[i] = t; return t + d; }, 0);
+  var total = durations.reduce(function (a, b) { return a + b; }, 0);
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var stage = $('stage'), playBtn = $('play'), prevBtn = $('prev'), nextBtn = $('next');
+  var audio = new Audio();          // the single audio element that ever plays
+  audio.preload = 'auto';
+  var preloader = new Audio();      // warms the next slide; never plays
+  preloader.preload = 'auto';
+  preloader.muted = true;
+
+  var index = 0;
+  var wantPlaying = false;          // user intent, preserved across navigation
+  var started = false;
+  var finished = false;
+  var token = 0;                    // guards async play() against stale slides
+  var raf = 0;
+  var panelMode = null;             // null | 'transcript' | 'sources'
+
+  function clock(s) {
+    s = Math.max(0, Math.floor(s || 0));
+    var m = Math.floor(s / 60), r = s % 60;
+    return m + ':' + (r < 10 ? '0' : '') + r;
+  }
+  function text(tag, value, cls) {
+    var el = document.createElement(tag);
+    el.textContent = value;
+    if (cls) el.className = cls;
+    return el;
+  }
+  function announce(msg) { $('status').textContent = msg; }
+
+  document.title = deck.title;
+  $('deck-title').textContent = deck.title;
+  $('deck-meta').textContent = slides.length + ' slides · ' + clock(total);
+  $('overlay-length').textContent = clock(total);
+
+  // Transcript and sources panels are built once from data, via textContent.
+  slides.forEach(function (s, i) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tx';
+    b.appendChild(text('strong', (i + 1) + '. ' + s.title + ' · ' + clock(starts[i])));
+    b.appendChild(text('span', s.narration));
+    b.addEventListener('click', function () { if (!started) begin(false); goTo(i); });
+    $('transcript').appendChild(b);
+  });
+
+  function renderSources() {
+    var box = $('sources');
+    box.textContent = '';
+    var s = slides[index];
+    box.appendChild(text('strong', 'Slide ' + (index + 1) + ': ' + s.title));
+    var list = document.createElement('ul');
+    (s.sources && s.sources.length ? s.sources : ['No sources listed for this slide.']).forEach(function (src) {
+      list.appendChild(text('li', src));
+    });
+    box.appendChild(list);
+  }
+
+  function renderSlide() {
+    var s = slides[index];
+    $('slide-title').textContent = s.title;
+    var ul = $('bullets');
+    ul.textContent = '';
+    (s.bullets || []).forEach(function (line) { ul.appendChild(text('li', line, 'reveal')); });
+    var visual = $('visual');
+    visual.textContent = '';
+    var tpl = document.getElementById('visual-' + s.id);
+    if (tpl && tpl.content) visual.appendChild(tpl.content.cloneNode(true));
+    $('slide-body').classList.toggle('has-visual', !!visual.firstChild);
+    $('slide-body').classList.remove('slide-enter');
+    void $('slide-body').offsetWidth;
+    $('slide-body').classList.add('slide-enter');
+    $('counter').textContent = (index + 1) + ' / ' + slides.length;
+    prevBtn.disabled = index === 0;
+    nextBtn.disabled = index === slides.length - 1;
+    var items = $('transcript').children;
+    for (var i = 0; i < items.length; i++) items[i].setAttribute('aria-current', i === index ? 'true' : 'false');
+    if (panelMode === 'transcript' && items[index]) items[index].scrollIntoView({ block: 'nearest' });
+    renderSources();
+    hideError();
+    sync();
+  }
+
+  // Everything time-based derives from audio.currentTime: bullet reveals,
+  // [data-at] visual steps (fraction of slide, 0–1), progress and the clock.
+  function sync() {
+    var d = durations[index] || audio.duration || 0;
+    var t = audio.currentTime || 0;
+    var frac = d ? Math.min(1, t / d) : 0;
+    var showAll = reduced || finished;
+    var bullets = $('bullets').children;
+    for (var i = 0; i < bullets.length; i++) {
+      var at = (i + 1) / (bullets.length + 1) * 0.85;
+      bullets[i].classList.toggle('shown', showAll || frac >= at || (i === 0 && frac > 0.02));
+    }
+    var steps = $('visual').querySelectorAll('[data-at]');
+    for (var j = 0; j < steps.length; j++) {
+      var a = parseFloat(steps[j].getAttribute('data-at')) || 0;
+      steps[j].classList.add('reveal');
+      steps[j].classList.toggle('shown', showAll || frac >= a);
+    }
+    var elapsed = finished ? total : starts[index] + Math.min(t, d || t);
+    var pct = total ? Math.round(elapsed / total * 100) : 0;
+    $('progress-fill').style.width = pct + '%';
+    $('progress').setAttribute('aria-valuenow', String(pct));
+    $('time').textContent = clock(elapsed) + ' / ' + clock(total);
+  }
+  function loop() { sync(); if (!audio.paused) raf = requestAnimationFrame(loop); }
+
+  function updatePlayButton() {
+    var playing = !audio.paused && wantPlaying;
+    var label = finished ? '↺ Replay' : playing ? '❚❚ Pause' : '▶ Play';
+    playBtn.textContent = label;
+    playBtn.setAttribute('aria-label', finished ? 'Replay from start' : playing ? 'Pause' : 'Play');
+    stage.classList.toggle('paused', !playing);
+  }
+
+  function showError(msg) {
+    $('error-text').textContent = msg || 'Narration for this slide could not play.';
+    $('error').hidden = false;
+    wantPlaying = false;
+    updatePlayButton();
+    announce('Audio failed for slide ' + (index + 1));
+  }
+  function hideError() { $('error').hidden = true; }
+
+  function loadAudio() {
+    var a = audioById[slides[index].id];
+    audio.pause();
+    if (!a || !a.file) { audio.removeAttribute('src'); audio.load(); return false; }
+    audio.src = a.file;            // setting src resets playback to time zero
+    var next = slides[index + 1] && audioById[slides[index + 1].id];
+    if (next && next.file) preloader.src = next.file;
+    return true;
+  }
+
+  function playCurrent() {
+    var mine = ++token;
+    if (!audioById[slides[index].id]) { showError('No narration audio exists for this slide.'); return; }
+    var p = audio.play();
+    if (p && p.then) {
+      p.then(function () {
+        if (mine !== token || !wantPlaying) audio.pause();
+      }).catch(function (err) {
+        if (mine !== token || (err && err.name === 'AbortError')) return;
+        showError('Narration could not start (' + (err && err.name || 'error') + ').');
+      });
+    }
+  }
+
+  function goTo(i) {
+    if (i < 0 || i >= slides.length) return;
+    token++;
+    finished = false;
+    index = i;
+    var ok = loadAudio();
+    renderSlide();
+    if (!ok) { showError('No narration audio exists for this slide.'); return; }
+    if (wantPlaying) playCurrent();
+    updatePlayButton();
+    announce('Slide ' + (i + 1) + ' of ' + slides.length + ': ' + slides[i].title);
+  }
+
+  function begin(play) {
+    started = true;
+    $('overlay').hidden = true;
+    wantPlaying = play;
+    goTo(0);
+    playBtn.focus();
+  }
+
+  function togglePlay() {
+    if (!started) { begin(true); return; }
+    if (finished) { wantPlaying = true; goTo(0); return; }
+    if (audio.paused) {
+      wantPlaying = true;
+      hideError();
+      if (audio.ended) audio.currentTime = 0;
+      playCurrent();
+    } else {
+      wantPlaying = false;
+      token++;
+      audio.pause();
+    }
+    updatePlayButton();
+  }
+
+  audio.addEventListener('play', function () { updatePlayButton(); cancelAnimationFrame(raf); loop(); });
+  audio.addEventListener('pause', function () { updatePlayButton(); sync(); });
+  audio.addEventListener('seeked', sync);
+  audio.addEventListener('ended', function () {
+    if (index < slides.length - 1) { goTo(index + 1); return; }
+    finished = true;
+    wantPlaying = false;
+    sync();
+    updatePlayButton();
+    announce('End of explainer. Press Replay to start again.');
+  });
+  audio.addEventListener('error', function () {
+    if (!audio.getAttribute('src')) return;
+    showError('Narration file is missing or unplayable: ' + audioById[slides[index].id].file);
+  });
+
+  $('start').addEventListener('click', function () { begin(true); });
+  playBtn.addEventListener('click', togglePlay);
+  prevBtn.addEventListener('click', function () { if (!started) begin(false); goTo(index - 1); });
+  nextBtn.addEventListener('click', function () { if (!started) begin(false); goTo(index + 1); });
+  $('retry').addEventListener('click', function () {
+    hideError(); wantPlaying = true; loadAudio(); playCurrent(); updatePlayButton();
+  });
+  function setPanel(mode) {
+    panelMode = panelMode === mode ? null : mode;
+    $('panel').hidden = !panelMode;
+    $('app').classList.toggle('with-panel', !!panelMode);
+    $('transcript-view').hidden = panelMode !== 'transcript';
+    $('sources-view').hidden = panelMode !== 'sources';
+    $('toggle-transcript').setAttribute('aria-pressed', String(panelMode === 'transcript'));
+    $('toggle-sources').setAttribute('aria-pressed', String(panelMode === 'sources'));
+    if (panelMode === 'transcript') { var cur = $('transcript').children[index]; if (cur) cur.scrollIntoView({ block: 'nearest' }); }
+  }
+  $('toggle-transcript').addEventListener('click', function () { setPanel('transcript'); });
+  $('toggle-sources').addEventListener('click', function () { setPanel('sources'); });
+  $('error-transcript').addEventListener('click', function () { if (panelMode !== 'transcript') setPanel('transcript'); });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    var t = e.target;
+    var tag = t && t.tagName;
+    if (t && (t.isContentEditable || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return;
+    if (e.key === ' ' || e.key === 'Spacebar') {
+      if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') return;   // native activation
+      e.preventDefault(); togglePlay();
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault(); if (!started) begin(false); goTo(index + 1);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault(); if (!started) begin(false); goTo(index - 1);
+    }
+  });
+
+  renderSlide();
+  updatePlayButton();
+})();
+</script>
+</body>
+</html>

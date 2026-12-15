@@ -19,21 +19,33 @@ mid-step commits. `tutor.sh status` and `tutor.sh list` show progress.
 
 ## Narrated explainers
 
-Run `workflows/explainer.sh "Review the architecture of this service"` and give
-its printed workflow to Claude, Codex, or OpenCode. It checks real CPU speech
-synthesis on every run and automatically installs Kokoro, an isolated Python
-runtime, and a mono MP3 encoder under `~/local-models/tts/kokoro-82m` (override
-with `EXPLAINER_TTS_DIR`). First setup requires network access and `curl`.
+The workflow lives in the `skills/f-explainer` skill (`/f-explainer` in Claude
+Code). Every stage is an idempotent script in `skills/f-explainer/scripts/`:
+`setup.sh` (tools + local TTS), `new.sh`, `validate-deck.sh`, `render.sh`,
+`duration.sh`, `build-player.sh` (templated offline player), `verify.sh`,
+`quiz.sh` and `stage.sh` (resume from any stage). Scripts check their tools first.
+If a system tool such as `jq` is missing, they ask to install it in a terminal,
+or print the install command for an agent to show you.
 
-The workflow targets a 3–4 minute offline browser slideshow, with playback and
-slide controls, CSS animations, a transcript, and short source notes. Output goes
-under the current directory's `explainer/<timestamp>_<name>_<suffix>/`. Budget
-15–30 minutes for the agent's work, plus first installation. Audio uses scoped
-Git LFS attributes when LFS is available, otherwise a local ignore rule.
+Speech is checked with real CPU synthesis on every setup. Kokoro, an isolated
+Python runtime and a mono MP3 encoder are installed automatically under
+`~/local-models/tts/kokoro-82m` (override with `EXPLAINER_TTS_DIR`). First setup
+requires network access and `curl`.
 
-Use `workflows/explainer.sh --setup-only` to install/check speech alone, or
-`workflows/explainer.sh --render /path/to/deck.json` to regenerate cached narration.
-Keep `explainer_tts.py` beside the shell script when copying workflows. The
+The result is a 3–4 minute offline browser slideshow with playback and slide
+controls, a transcript and source notes, under
+`explainer/<YYYYMMDD>_<name>/`. The same request on the same day reopens that
+directory. `new.sh` git-ignores all of `explainer/` (audio, decks and quiz
+state stay local). After you watch it, `quiz.sh` starts a Socratic quiz with
+the `f-socratic-tutor` skill (adapted from
+[janestreet/agent_skills](https://github.com/janestreet/agent_skills), MIT):
+one subskill per slide, a 0–5 skill map, and "rewatch slide N at m:ss"
+directives when you get stuck.
+
+For Codex/OpenCode, `workflows/explainer.sh "Review the architecture of this
+service"` prints the whole workflow as one prompt. It also accepts
+`--setup-only`, `--render deck.json` and `--quiz <dir>`. It needs
+`skills/f-explainer` beside `workflows/`, or `EXPLAINER_SKILL_DIR`. The
 runtime follows [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx), its
 [matched model assets](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.1),
 and [lameenc](https://github.com/chrisstaite/lameenc).
