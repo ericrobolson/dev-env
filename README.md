@@ -64,6 +64,24 @@ on **Done**, when its terminal closes, or after 30 idle minutes;
 `--status` and `--stop` list and stop servers. Run `--help` for the JSON format.
 Keep `comment_builder.py` beside the script. Requires `gh` and Python 3.9+.
 
+## Recorded integration tests
+
+The `f-integration-test` skill spawns a subagent that runs the real app, tests a
+PR, branch, or feature, and builds one self-contained `index.html`: a named video
+per case, and screenshots with the UI changes boxed in red. Ask for it with
+`/f-integration-test PR 123` or `/f-integration-test the checkout coupon field`.
+
+Output goes under the project's `.tmp/integration-tests/<timestamp>_<Name>/`.
+`.tmp/` ignores itself in Git and can be deleted at any time.
+
+`TESTER.md` holds the general guidelines, and the subagent reads only the guide it
+needs from `platforms/`: `web`, `godot`, `native-macos`, `native-linux`, or
+`terminal`. To support another kind of app, add a guide there and a row to the
+table in `TESTER.md`. Requires `ffmpeg` and Python 3; web tests also need Node, and
+install a pinned Playwright under `~/.cache/f-integration-test` on first use.
+Native macOS windows need Screen Recording and Accessibility permission for your
+terminal.
+
 ## UML architecture diagrams
 
 Run `workflows/uml-diagram.sh src/ "focus on the API"` and give its printed
